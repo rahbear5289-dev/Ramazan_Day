@@ -3,12 +3,15 @@ import mongoose from 'mongoose';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import apiRoutes from './routes/api.js';
+import path from 'path';
 
 // Load environment variables
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+
+const __dirname = path.resolve();
 
 // Middleware
 app.use(cors({
@@ -24,11 +27,22 @@ app.use((req, res, next) => {
     next();
 });
 
+// Static files (before routes/404)
+// Serve static files from the React app (Vite builds to ../dist)
+const clientBuildPath = path.join(__dirname, '../dist');
+app.use(express.static(clientBuildPath));
+
 // Routes
 app.use('/api', apiRoutes);
 
-// Root route
-app.get('/', (req, res) => {
+// Root route (API status)
+app.get('/', (req, res, next) => {
+    // If request accepts html and not json, it's likely a browser reload -> send index.html
+    // But since we want / to show API status, we keep this.
+    // However, for SPA, we usually want / to also serve index.html?
+    // User wants both? usually /api is for API.
+    // Let's keep / as API status for now, or move it to /api/status.
+    // The user had / returning JSON.
     res.json({
         message: 'Ramadan App API Server',
         version: '1.0.0',
@@ -36,24 +50,11 @@ app.get('/', (req, res) => {
     });
 });
 
-// MongoDB Connection
-const connectDB = async () => {
-    try {
-        const conn = await mongoose.connect(process.env.MONGODB_URI, {
-            // These options are no longer needed in Mongoose 6+, but included for compatibility
-            // useNewUrlParser: true,
-            // useUnifiedTopology: true,
-        });
-        console.log(`✅ MongoDB Connected: ${conn.connection.host}`);
-    } catch (error) {
-        console.error(`❌ MongoDB Connection Error: ${error.message}`);
-        // Exit process with failure
-        process.exit(1);
-    }
-};
-
-// Connect to database
-connectDB();
+// For any other request, serve React app (SPA support)
+// usage: must be AFTER API routes but BEFORE 404 if we want to catch-all
+app.get('*', (req, res) => {
+    res.sendFile(path.join(clientBuildPath, 'index.html'));
+});
 
 // Error handling middleware
 app.use((err, req, res, next) => {
@@ -64,24 +65,13 @@ app.use((err, req, res, next) => {
     });
 });
 
-// 404 handler
-app.use((req, res) => {
-    res.status(404).json({
-        error: 'Not Found',
-        message: `Route ${req.originalUrl} not found`
-    });
-});
-
 // Start server
-app.listen(PORT, () => {
-    console.log(`🚀 Server running on port ${PORT}`);
-    console.log(`📍 Environment: ${process.env.NODE_ENV}`);
-    console.log(`🌐 API endpoint: http://localhost:${PORT}/api`);
+app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Server running on port ${PORT}`);
 });
 
 // Handle unhandled promise rejections
 process.on('unhandledRejection', (err) => {
     console.error('Unhandled Rejection:', err);
-    // Close server & exit process
     process.exit(1);
 });
